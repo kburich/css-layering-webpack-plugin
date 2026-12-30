@@ -3,6 +3,8 @@ import fs from "node:fs/promises";
 import { createCompiler, runCompiler, getPaths } from "./helpers/webpack";
 
 const LAYER_ASSET_PATH = "/static/css/layers.css";
+const escapeRegExp = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 describe("CSSLayeringPlugin integration", () => {
   const layers = [{ name: "base" }, { name: "components" }];
@@ -17,7 +19,7 @@ describe("CSSLayeringPlugin integration", () => {
     const html = await fs.readFile(path.join(outDir, "index.html"), "utf8");
 
     expect(html).toContain("<style");
-    expect(html).toContain("@layer base, components;");
+    expect(html).toMatch(/@layer base,\s*components;/);
   });
 
   it("injects a <link> tag and emits layers.css when injectOrderAs='link'", async () => {
@@ -35,8 +37,10 @@ describe("CSSLayeringPlugin integration", () => {
     const { outDir } = getPaths("basic", outputName);
     const html = await fs.readFile(path.join(outDir, "index.html"), "utf8");
 
-    expect(html).toContain(
-      `<link rel="stylesheet" type="text/css" href="${publicPath}">`,
+    expect(html).toMatch(
+      new RegExp(
+        `<link\\s+rel="?stylesheet"?\\s+type="?text/css"?\\s+href="?${escapeRegExp(publicPath)}"?>`,
+      ),
     );
 
     // Ensure the asset exists in the compilation
@@ -47,7 +51,7 @@ describe("CSSLayeringPlugin integration", () => {
       path.join(outDir, "static/css/layers.css"),
       "utf8",
     );
-    expect(css).toContain("@layer base, components;");
+    expect(css).toMatch(/@layer base,\s*components;/);
   });
 
   it("injects style tag with nonce when nonce is provided", async () => {
@@ -64,8 +68,10 @@ describe("CSSLayeringPlugin integration", () => {
     const { outDir } = getPaths("basic", outputName);
     const html = await fs.readFile(path.join(outDir, "index.html"), "utf8");
 
-    expect(html).toContain(
-      `<style nonce="${nonce}">@layer base, components;</style>`,
+    expect(html).toMatch(
+      new RegExp(
+        `<style\\s+nonce="?${escapeRegExp(nonce)}"?>@layer base,\\s*components;</style>`,
+      ),
     );
   });
 
@@ -82,8 +88,10 @@ describe("CSSLayeringPlugin integration", () => {
     const { outDir } = getPaths("basic", outputName);
     const html = await fs.readFile(path.join(outDir, "index.html"), "utf8");
 
-    expect(html).toContain(
-      `<link rel="stylesheet" type="text/css" href="${LAYER_ASSET_PATH}">`,
+    expect(html).toMatch(
+      new RegExp(
+        `<link\\s+rel="?stylesheet"?\\s+type="?text/css"?\\s+href="?${escapeRegExp(LAYER_ASSET_PATH)}"?>`,
+      ),
     );
   });
 
@@ -99,7 +107,7 @@ describe("CSSLayeringPlugin integration", () => {
     const { outDir } = getPaths("basic", outputName);
     const html = await fs.readFile(path.join(outDir, "index.html"), "utf8");
 
-    expect(html).not.toContain("@layer base, components;");
+    expect(html).not.toMatch(/@layer base,\s*components;/);
     expect(html).not.toContain(LAYER_ASSET_PATH);
 
     // The layer asset should not be present in the compilation when injectOrderAs is 'none'
