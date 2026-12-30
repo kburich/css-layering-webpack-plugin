@@ -1,11 +1,18 @@
 import { resolve } from "path";
 import { getHooks } from "html-webpack-plugin";
-import { Compilation, sources, validateSchema, type Compiler } from "webpack";
+import {
+  Compilation,
+  sources,
+  validateSchema,
+  type Compiler,
+  type NormalModule,
+} from "webpack";
 import { OPTIONS_SCHEMA as LOADER_OPTIONS_SCHEMA, type Layer } from "./loader";
 import type { JSONSchema7 } from "json-schema";
 
 const DEFAULT_LAYER_ASSET_PATH = "/static/css/layers.css";
 const PLUGIN_NAME = "CssLayeringPlugin";
+const LOADER_PATH = resolve(__dirname, "loader.js");
 
 const OPTIONS_SCHEMA: JSONSchema7 = {
   type: "object",
@@ -88,7 +95,7 @@ export class CSSLayeringPlugin {
       const layeringLoaderRule = {
         test: /\.(sa|sc|c)ss$/,
         use: {
-          loader: resolve(__dirname, "loader.js"),
+          loader: LOADER_PATH,
           options: { layers: this.layers },
         },
       };
@@ -98,8 +105,47 @@ export class CSSLayeringPlugin {
     });
   }
 
+  /**
+   * Since webpack 5.109 `experiments.css` defaults to "auto": CSS is built in, but
+   * a .css file with any loader applied is parsed as JavaScript, on the assumption
+   * that css-loader produced it. Our loader returns CSS, so when it is the only one,
+   * hide it while webpack makes that decision in its own `createModule` tap.
+   *
+   * Do not set `experiments.css` to `true` instead: that also changes .css files
+   * which do go through css-loader, e.g. via `composes` from a .scss file.
+   */
+  private keepBuiltInCss(compiler: Compiler): void {
+    compiler.hooks.compilation.tap(
+      PLUGIN_NAME,
+      (_compilation, { normalModuleFactory }) => {
+        if (compiler.options.experiments.css !== "auto") return;
+
+        const { createModule } = normalModuleFactory.hooks;
+        const hiddenLoaders = new WeakMap<object, NormalModule["loaders"]>();
+
+        createModule.tap({ name: PLUGIN_NAME, stage: -100 }, (createData) => {
+          const { type, loaders } = createData;
+          const isOnlyLoader =
+            loaders.length > 0 &&
+            loaders.every(({ loader }) => loader === LOADER_PATH);
+
+          if (type === "css/auto" && isOnlyLoader) {
+            hiddenLoaders.set(createData, loaders);
+            createData.loaders = [];
+          }
+        });
+
+        createModule.tap({ name: PLUGIN_NAME, stage: 100 }, (createData) => {
+          const loaders = hiddenLoaders.get(createData);
+          if (loaders) createData.loaders = loaders;
+        });
+      },
+    );
+  }
+
   apply(compiler: Compiler): void {
     this.addLayeringLoader(compiler);
+    this.keepBuiltInCss(compiler);
 
     if (this.injectOrderAs !== "none") {
       compiler.hooks.thisCompilation.tap(PLUGIN_NAME, (compilation) => {

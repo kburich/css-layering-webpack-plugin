@@ -3,6 +3,7 @@ import webpack, {
   type Compiler,
   type Configuration,
   type Stats,
+  type WebpackPluginInstance,
 } from "webpack";
 import HtmlWebpackPlugin from "html-webpack-plugin";
 import { CSSLayeringPlugin } from "../../dist";
@@ -25,6 +26,7 @@ export function createCompiler(
   outputName: string,
   pluginOptions: PluginOptions,
   extraConfig: Configuration = {},
+  extraPlugins: WebpackPluginInstance[] = [],
 ): Compiler {
   const { fixturesDir, outDir } = getPaths(fixtureName, outputName);
 
@@ -47,6 +49,7 @@ export function createCompiler(
         template: path.join(fixturesDir, "index.html"),
         filename: "index.html",
       }),
+      ...extraPlugins,
     ],
   };
 
